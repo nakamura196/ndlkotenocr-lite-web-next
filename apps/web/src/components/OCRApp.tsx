@@ -30,6 +30,7 @@ interface IIIFImageInfo {
   thumbnailUrl?: string
   label: string
   index: number
+  serviceUrl?: string  // IIIF Image API service URL
 }
 
 export default function OCRApp() {
@@ -202,20 +203,30 @@ export default function OCRApp() {
               if (annotation.body?.id) {
                 const imageUrl = annotation.body.id
                 const label = canvas.label?.ja?.[0] || canvas.label?.en?.[0] || canvas.label?.none?.[0] || `Page ${canvasIndex + 1}`
-                
+
+                // Get IIIF Image API service URL if available
+                let serviceUrl: string | undefined
+                const service = annotation.body?.service
+                if (service) {
+                  // service can be array or single object
+                  const serviceObj = Array.isArray(service) ? service[0] : service
+                  serviceUrl = serviceObj?.id || serviceObj?.['@id']
+                }
+
                 // サムネイルが無い場合は、画像URLを小さいサイズで要求
                 if (!thumbnailUrl && imageUrl.includes('/full/full/')) {
-                  thumbnailUrl = imageUrl.replace('/full/full/', '/full/200,/') 
+                  thumbnailUrl = imageUrl.replace('/full/full/', '/full/200,/')
                 } else if (!thumbnailUrl) {
                   thumbnailUrl = imageUrl
                 }
-                
+
                 imageInfos.push({
                   canvasId: canvas.id,
                   imageUrl: imageUrl,
                   thumbnailUrl: thumbnailUrl,
                   label: label,
-                  index: canvasIndex
+                  index: canvasIndex,
+                  serviceUrl: serviceUrl
                 })
               }
             })
@@ -465,7 +476,9 @@ export default function OCRApp() {
         imageName: selectedImages[index]?.file.name || `image-${index + 1}`,
         imageWidth: selectedImages[index]?.width || 1000,
         imageHeight: selectedImages[index]?.height || 1000,
-        imageUrl: inputMode === 'iiif' && selectedIiifImages[index] ? selectedIiifImages[index].imageUrl : undefined
+        imageUrl: inputMode === 'iiif' && selectedIiifImages[index] ? selectedIiifImages[index].imageUrl : undefined,
+        canvasUri: inputMode === 'iiif' && selectedIiifImages[index] ? selectedIiifImages[index].canvasId : undefined,
+        serviceUrl: inputMode === 'iiif' && selectedIiifImages[index] ? selectedIiifImages[index].serviceUrl : undefined
       }))
     }
 

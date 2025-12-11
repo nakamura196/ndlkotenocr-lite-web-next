@@ -31,49 +31,53 @@ export class TEIConverter {
   private combineTEIResults(data: TEIConversionData): string {
     const paragraphElements: string[] = [];
     const surfaceElements: string[] = [];
-    
+
     data.results?.forEach((result, index) => {
       const pageNumber = index + 1;
+      const pageId = `page-${index}`;  // 0-indexed page id
       const imageUrl = result.imageUrl || '';
+      const canvasUri = result.canvasUri || '';  // Canvas URI for IIIF
+      const serviceUrl = result.serviceUrl || '';  // IIIF Image API service URL
       const imageName = result.imageName || `image-${pageNumber}`;
       const imageWidth = result.imageWidth || 1000;
       const imageHeight = result.imageHeight || 1000;
-      
-      // Add page break element
-      let pageContent = `        <pb n="${pageNumber}" facs="${imageUrl}"/>\n`;
-      
+
+      // Add page break element with reference to surface id
+      let pageContent = `        <pb n="${pageNumber}" facs="#${pageId}"/>\n`;
+
       // Process detections to add line breaks with zone references
       if (result.detections && result.detections.length > 0) {
         result.detections.forEach((detection: any, detIndex: number) => {
-          const lineNumber = detIndex + 1;
-          const zoneId = `zone-${pageNumber}-${lineNumber}`;
+          const zoneId = `zone-${index}-${detIndex}`;  // 0-indexed zone id
           const text = detection.text || '';
-          
+
           if (text) {
-            pageContent += `        <lb n="${pageNumber}.${lineNumber}" type="line" corresp="#${zoneId}"/>\n`;
-            pageContent += `        ${this._escapeXml(text)}\n`;
+            pageContent += `        <lb corresp="#${zoneId}" n="${detIndex + 1}" facs="#${zoneId}"/>${this._escapeXml(text)}\n`;
           }
         });
-        
-        // Create surface element with zones
-        let surfaceXml = `    <surface sameAs="${imageUrl}" ulx="0" uly="0" lrx="${imageWidth}" lry="${imageHeight}">\n`;
-        surfaceXml += `      <graphic url="${imageUrl}" width="${imageWidth}px" height="${imageHeight}px"/>\n`;
-        
+
+        // Create surface element with zones and xml:id
+        // sameAs points to Canvas URI (IIIF), graphic sameAs points to service URL (only if available)
+        const surfaceSameAs = canvasUri ? ` sameAs="${canvasUri}"` : (imageUrl ? ` sameAs="${imageUrl}"` : '');
+        let surfaceXml = `    <surface xml:id="${pageId}" ulx="0" uly="0" lrx="${imageWidth}" lry="${imageHeight}" n="${pageNumber}"${surfaceSameAs}>\n`;
+        // Only add sameAs to graphic if service URL exists
+        const graphicSameAs = serviceUrl ? ` sameAs="${serviceUrl}"` : '';
+        surfaceXml += `      <graphic url="${imageUrl}" width="${imageWidth}px" height="${imageHeight}px"${graphicSameAs}/>\n`;
+
         result.detections.forEach((detection: any, detIndex: number) => {
-          const lineNumber = detIndex + 1;
-          const zoneId = `zone-${pageNumber}-${lineNumber}`;
+          const zoneId = `zone-${index}-${detIndex}`;  // 0-indexed zone id
           // detection.box is [x1, y1, x2, y2] format
           const box = detection.box || detection.bbox || [0, 0, 100, 100];
-          
+
           // Ensure we have valid coordinates
           const ulx = Math.round(Math.min(box[0], box[2]));
           const uly = Math.round(Math.min(box[1], box[3]));
           const lrx = Math.round(Math.max(box[0], box[2]));
           const lry = Math.round(Math.max(box[1], box[3]));
-          
+
           surfaceXml += `      <zone xml:id="${zoneId}" ulx="${ulx}" uly="${uly}" lrx="${lrx}" lry="${lry}"/>\n`;
         });
-        
+
         surfaceXml += `    </surface>`;
         surfaceElements.push(surfaceXml);
       } else if (result.text) {
@@ -81,13 +85,11 @@ export class TEIConverter {
         const lines = result.text.split('\n');
         lines.forEach((line: string, lineIndex: number) => {
           if (line.trim()) {
-            const lineNumber = lineIndex + 1;
-            pageContent += `        <lb n="${pageNumber}.${lineNumber}" type="line"/>\n`;
-            pageContent += `        ${this._escapeXml(line.trim())}\n`;
+            pageContent += `        <lb n="${lineIndex + 1}"/>${this._escapeXml(line.trim())}\n`;
           }
         });
       }
-      
+
       paragraphElements.push(pageContent);
     });
     
