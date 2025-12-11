@@ -303,11 +303,12 @@ export default function OCRApp() {
         
         
         results.push(result)
+        setProcessedResults([...results]) // リアルタイム更新
+        setShowResults(true)
         setProgress(((i + 1) / selectedImages.length) * 100)
       }
 
       setProcessedResults(results)
-      setShowResults(true)
       setCurrentResultIndex(0)
       setActiveTab('text')
     } catch (error) {
@@ -317,59 +318,53 @@ export default function OCRApp() {
     }
   }, [selectedImages, initializeOCR])
 
-  // IIIF画像のOCR処理
+  // IIIF画像のOCR処理（パイプライン方式：ダウンロード→OCR→結果表示を1枚ずつ）
   const processIiifImages = useCallback(async () => {
     if (selectedIiifImages.length === 0) return
 
     setIsProcessing(true)
     setProgress(0)
     setImageProgressMessages({})
-    setLoadingMessage('IIIF画像をダウンロード中...')
+    setLoadingMessage('OCRエンジンを初期化中...')
 
     try {
-      // まず選択された画像をダウンロードしてImageInfo配列を作成
-      const thumbnails: ImageInfo[] = []
-      for (let i = 0; i < selectedIiifImages.length; i++) {
-        const imageInfo = selectedIiifImages[i]
-        setLoadingMessage(`画像 ${i + 1}/${selectedIiifImages.length} をダウンロード中...`)
-        setProgress((i / selectedIiifImages.length) * 40) // 40%まではダウンロード
-
-        const response = await fetch(imageInfo.imageUrl)
-        if (!response.ok) {
-          throw new Error(`Failed to fetch image: ${response.status}`)
-        }
-        
-        const blob = await response.blob()
-        const file = new File([blob], `${imageInfo.label}.jpg`, { type: blob.type || 'image/jpeg' })
-        const thumbnail = await createThumbnail(file, i)
-        thumbnails.push(thumbnail)
-      }
-      
-      setSelectedImages(thumbnails)
-      setProgress(40)
-      
-      // クライアント処理
-      setLoadingMessage('クライアントでOCRエンジンを初期化中...')
+      // 最初にOCRエンジンを初期化
       await initializeOCR()
-      
+
+      const thumbnails: ImageInfo[] = []
       const results: ProcessedResult[] = []
       setShouldStop(false)
-      
-      for (let i = 0; i < thumbnails.length; i++) {
+
+      // 1枚ずつ：ダウンロード → OCR処理 → 結果表示
+      for (let i = 0; i < selectedIiifImages.length; i++) {
         if (shouldStop) {
           setLoadingMessage('処理を中止しました')
           break
         }
+
+        const imageInfo = selectedIiifImages[i]
         setCurrentImageIndex(i + 1)
-        setTotalImages(thumbnails.length)
+        setTotalImages(selectedIiifImages.length)
         setImageProgress(0)
-        setLoadingMessage(`画像 ${i + 1}/${thumbnails.length} をクライアントで処理中...`)
-        setProgress(40 + ((i + 1) / thumbnails.length) * 60) // 40%から100%まで
-        
+
+        // ダウンロード
+        setLoadingMessage(`画像 ${i + 1}/${selectedIiifImages.length} をダウンロード中...`)
+        const response = await fetch(imageInfo.imageUrl)
+        if (!response.ok) {
+          throw new Error(`Failed to fetch image: ${response.status}`)
+        }
+
+        const blob = await response.blob()
+        const file = new File([blob], `${imageInfo.label}.jpg`, { type: blob.type || 'image/jpeg' })
+        const thumbnail = await createThumbnail(file, i)
+        thumbnails.push(thumbnail)
+        setSelectedImages([...thumbnails]) // リアルタイムでサムネイル更新
+
+        // OCR処理
+        setLoadingMessage(`画像 ${i + 1}/${selectedIiifImages.length} をOCR処理中...`)
         const image = new window.Image()
         await new Promise((resolve, reject) => {
           image.onload = () => {
-            // Ensure naturalWidth/naturalHeight are available
             if (image.naturalWidth === 0 || image.naturalHeight === 0) {
               reject(new Error('Image dimensions not available'))
             } else {
@@ -377,12 +372,11 @@ export default function OCRApp() {
             }
           }
           image.onerror = reject
-          image.src = thumbnails[i].dataUrl
+          image.src = thumbnail.dataUrl
         })
-        
-        
+
         const result = await ocrRef.current!.process(image, {
-          imageName: thumbnails[i].file.name,
+          imageName: thumbnail.file.name,
           onProgress: (prog: number, message: string) => {
             setImageProgress(prog * 100)
             setImageProgressMessages(prev => ({
@@ -391,14 +385,14 @@ export default function OCRApp() {
             }))
           }
         })
-        
+
         results.push(result)
         setProcessedResults([...results]) // リアルタイム更新
         setShowResults(true)
+        setProgress(((i + 1) / selectedIiifImages.length) * 100)
       }
-      
+
       setProcessedResults(results)
-      setShowResults(true)
       setCurrentResultIndex(0)
       setActiveTab('text')
 
@@ -909,39 +903,38 @@ export default function OCRApp() {
         {(isProcessing || iiifLoading) && (
           <div className="card p-6 mb-8 animate-slide-up">
             <div className="mb-4">
+              {/* Current Status Message */}
+              <div className="mb-4 flex items-center">
+                <svg className="animate-spin h-5 w-5 text-blue-600 mr-3" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span className="text-gray-700 dark:text-gray-200 font-medium">
+                  {currentImageIndex > 0 && imageProgressMessages[currentImageIndex - 1]
+                    ? imageProgressMessages[currentImageIndex - 1]
+                    : loadingMessage}
+                </span>
+              </div>
+
               {/* Overall Progress */}
               <div className="mb-4">
                 <div className="flex justify-between text-sm text-gray-600 mb-2">
                   <span className="text-gray-600 dark:text-gray-300 font-semibold">
-                    全体の進捗: {currentImageIndex > 0 ? `${currentImageIndex}/${totalImages}枚` : ''}
+                    {currentImageIndex > 0
+                      ? `OCR処理の進捗: ${currentImageIndex}/${totalImages}枚`
+                      : '準備中...'}
                   </span>
-                  <span className="text-gray-600 dark:text-gray-300">{Math.round(progress)}%</span>
+                  <span className="text-gray-600 dark:text-gray-300">
+                    {currentImageIndex > 0 ? `${Math.round(imageProgress)}%` : `${Math.round(progress)}%`}
+                  </span>
                 </div>
                 <div className="progress-bar">
-                  <div 
+                  <div
                     className="progress-fill"
-                    style={{ width: `${progress}%` }}
+                    style={{ width: `${currentImageIndex > 0 ? imageProgress : progress}%` }}
                   />
                 </div>
               </div>
-              
-              {/* Current Image Progress */}
-              {currentImageIndex > 0 && (
-                <div className="mb-4">
-                  <div className="flex justify-between text-sm text-gray-600 mb-2">
-                    <span className="text-gray-600 dark:text-gray-300">
-                      {imageProgressMessages[currentImageIndex - 1] || loadingMessage}
-                    </span>
-                    <span className="text-gray-600 dark:text-gray-300">{Math.round(imageProgress)}%</span>
-                  </div>
-                  <div className="progress-bar h-2">
-                    <div 
-                      className="progress-fill"
-                      style={{ width: `${imageProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
               
               {/* Stop Button */}
               <div className="flex justify-center mt-4">
