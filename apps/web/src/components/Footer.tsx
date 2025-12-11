@@ -58,6 +58,8 @@ export default function Footer() {
       <p className="mt-3">
         <Link
           href="/docs"
+          target="_blank"
+          rel="noopener noreferrer"
           className="inline-flex items-center text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
         >
           📚 ドキュメント・スキーマファイル
