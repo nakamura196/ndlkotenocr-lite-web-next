@@ -17,7 +17,7 @@
     "@types/react-dom": "^19.1.8",
     "js-yaml": "^4.1.0",
     "ndl-koten-ocr-core": "workspace:*",
-    "next": "^15.5.7",
+    "next": "15.5.9",
     "next-intl": "^4.3.4",
     "next-themes": "^0.4.6",
     "onnxruntime-web": "^1.14.0",
